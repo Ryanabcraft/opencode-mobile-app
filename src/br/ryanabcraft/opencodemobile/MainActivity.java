@@ -53,36 +53,6 @@ public class MainActivity extends Activity {
     private TextView folderLabel;
     private File projectDir;
     private volatile boolean serverStarted = false;
-    private Button uiModeButton;
-    private LightUi lightUi;
-
-    String uiMode() {
-        return getSharedPreferences("app", MODE_PRIVATE).getString("uiMode", "leve");
-    }
-
-    void setUiMode(String mode) {
-        getSharedPreferences("app", MODE_PRIVATE).edit().putString("uiMode", mode).apply();
-        updateUiModeButton();
-    }
-
-    void updateUiModeButton() {
-        if (uiModeButton != null) {
-            uiModeButton.setText("Interface: " + ("leve".equals(uiMode())
-                    ? "Leve (rápida)" : "Original (web)"));
-        }
-    }
-
-    void pickUiMode() {
-        String[] options = {"Interface leve (rápida, recomendada)", "Interface original (web)"};
-        int checked = "leve".equals(uiMode()) ? 0 : 1;
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Escolher interface")
-                .setSingleChoiceItems(options, checked, (d, which) -> {
-                    setUiMode(which == 0 ? "leve" : "original");
-                    d.dismiss();
-                })
-                .show();
-    }
 
     String projectDirPath() { return projectDir.getAbsolutePath(); }
 
@@ -131,11 +101,6 @@ public class MainActivity extends Activity {
         pick.setOnClickListener(v -> pickFolder());
         setupLayout.addView(pick);
 
-        uiModeButton = new Button(this);
-        uiModeButton.setOnClickListener(v -> pickUiMode());
-        setupLayout.addView(uiModeButton);
-        updateUiModeButton();
-
         startButton = new Button(this);
         startButton.setText(binFile().exists() ? "Abrir OpenCode" : "Baixar runtime e abrir");
         startButton.setOnClickListener(v -> start());
@@ -159,7 +124,9 @@ public class MainActivity extends Activity {
 
         setContentView(setupLayout);
         checkUpdates();
-        if (!prefs.contains("uiMode")) pickUiMode();
+        // Warm-up: cria a WebView escondida já, Chromium inicializa
+        // enquanto o servidor sobe, em vez de travar na abertura.
+        try { webView = new WebView(this); } catch (Exception ignored) {}
     }
 
     String httpGet(String url) throws Exception {
@@ -340,15 +307,8 @@ public class MainActivity extends Activity {
                 if (!binFile().exists()) downloadRuntime();
                 startServer();
                 waitForServer();
-                if ("leve".equals(uiMode())) {
-                    runOnUiThread(() -> {
-                        lightUi = new LightUi(this);
-                        setContentView(lightUi.build());
-                    });
-                } else {
-                    String url = pairingUrl();
-                    runOnUiThread(() -> openWebView(url));
-                }
+                String url = pairingUrl();
+                runOnUiThread(() -> openWebView(url));
             } catch (Exception e) {
                 log("Erro: " + e.getMessage());
                 runOnUiThread(() -> startButton.setEnabled(true));
@@ -433,15 +393,21 @@ public class MainActivity extends Activity {
         env.put("OPENCODE_DISABLE_CLAUDE_CODE", "1");
         env.put("DO_NOT_TRACK", "1");
         env.put("OPENCODE_DISABLE_TELEMETRY", "1");
+        env.put("OPENCODE_DISABLE_SHARE", "1");
         env.put("BUN_CONFIG_MAX_HTTP_REQUESTS", "8");
         env.put("UV_THREADPOOL_SIZE", "2");
         env.put("MALLOC_ARENA_MAX", "2");
         // config leve: sem LSP/formatador/watcher pesando no celular
         env.put("OPENCODE_CONFIG_CONTENT",
-            "{\"lsp\":false,\"formatter\":false,\"snapshot\":false,\"plugin\":[],\"mcp\":{}}");
+            "{\"lsp\":false,\"formatter\":false,\"snapshot\":false,\"plugin\":[],\"mcp\":{},\"share\":\"disabled\",\"autoupdate\":false,\"compaction\":{\"auto\":false}}");
         env.put("PATH", "/system/bin:/system/xbin");
         Process process = pb.start();
         serverStarted = true;
+        // Prioridade maior pro servidor (se o Android deixar).
+        try {
+            Object pid = process.getClass().getMethod("pid").invoke(process);
+            Runtime.getRuntime().exec(new String[]{"renice", "-5", String.valueOf(pid)});
+        } catch (Exception ignored) {}
         ServerService.process = process;
         startService(new Intent(this, ServerService.class));
         new Thread(() -> {
@@ -517,8 +483,43 @@ public class MainActivity extends Activity {
         return pw;
     }
 
+    android.webkit.WebResourceResponse cachedAsset(String url, String path) throws Exception {
+        File dir = new File(getFilesDir(), "uicache");
+        dir.mkdirs();
+        String name = path.replaceAll("[^A-Za-z0-9._-]", "_");
+        File f = new File(dir, name);
+        if (!f.exists() || f.length() == 0) {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(15000);
+            if (c.getResponseCode() != 200) return null;
+            File tmp = new File(dir, name + ".part");
+            try (InputStream in = c.getInputStream();
+                 FileOutputStream out = new FileOutputStream(tmp)) {
+                byte[] buf = new byte[1 << 16];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            }
+            if (!tmp.renameTo(f)) return null;
+        }
+        String mime = "application/octet-stream";
+        if (path.endsWith(".js") || path.endsWith(".mjs")) mime = "text/javascript";
+        else if (path.endsWith(".css")) mime = "text/css";
+        else if (path.endsWith(".json")) mime = "application/json";
+        else if (path.endsWith(".svg")) mime = "image/svg+xml";
+        else if (path.endsWith(".png")) mime = "image/png";
+        else if (path.endsWith(".jpg") || path.endsWith(".jpeg")) mime = "image/jpeg";
+        else if (path.endsWith(".webp")) mime = "image/webp";
+        else if (path.endsWith(".ico")) mime = "image/x-icon";
+        else if (path.endsWith(".html")) mime = "text/html";
+        java.util.Map<String, String> headers = new java.util.HashMap<>();
+        headers.put("Cache-Control", "public, max-age=31536000, immutable");
+        return new android.webkit.WebResourceResponse(mime, "utf-8", 200, "OK",
+                headers, new java.io.FileInputStream(f));
+    }
+
     void openWebView(String url) {
-        webView = new WebView(this);
+        if (webView == null) webView = new WebView(this);
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -529,6 +530,13 @@ public class MainActivity extends Activity {
         s.setUseWideViewPort(true);
         s.setTextZoom(100);
         s.setMediaPlaybackRequiresUserGesture(true);
+        s.setGeolocationEnabled(false);
+        s.setSaveFormData(false);
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        s.setDisplayZoomControls(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
         if (Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(false);
         webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true);
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
@@ -559,6 +567,16 @@ public class MainActivity extends Activity {
                     return new android.webkit.WebResourceResponse(
                             "text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
                 }
+                // Cache em disco dos assets da UI: nas próximas aberturas
+                // o servidor nem acorda pra servir JS/CSS.
+                String path = request.getUrl().getPath();
+                if (path != null && (path.startsWith("/_assets/") || path.startsWith("/icons/"))) {
+                    try {
+                        return cachedAsset(u, path);
+                    } catch (Exception ignored) {
+                        return null;
+                    }
+                }
                 return null;
             }
             @Override
@@ -568,7 +586,9 @@ public class MainActivity extends Activity {
                     + "st.textContent='*{animation:none !important;transition:none !important;"
                     + "backdrop-filter:none !important;-webkit-backdrop-filter:none !important;"
                     + "filter:none !important;box-shadow:none !important;text-shadow:none !important;"
-                    + "scroll-behavior:auto !important;will-change:auto !important}"
+                    + "scroll-behavior:auto !important;will-change:auto !important;"
+                    + "text-rendering:optimizeSpeed !important}"
+                    + "html{font-size:15px}canvas{display:none !important}"
                     + "*::before,*::after{animation:none !important;transition:none !important}"
                     + "img,video,canvas{max-width:100%}"
                     + "[class*=message],[class*=session],[class*=part]{content-visibility:auto;"
@@ -589,7 +609,6 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (lightUi != null && lightUi.onBack()) return;
         if (webView != null && webView.canGoBack()) webView.goBack();
         else super.onBackPressed();
     }
