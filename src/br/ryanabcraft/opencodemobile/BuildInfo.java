@@ -1,5 +1,5 @@
 package br.ryanabcraft.opencodemobile;
 public class BuildInfo {
-    public static final String VERSION = "0.3.1";
-    public static final String SHA = "f409caa61694ccf787f68f90b9c5ed012cda2338";
+    public static final String VERSION = "0.4.0";
+    public static final String SHA = "137ff058b7470513ba3e2d2b50153f76f433845f";
 }

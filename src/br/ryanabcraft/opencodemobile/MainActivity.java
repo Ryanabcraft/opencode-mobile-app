@@ -53,36 +53,6 @@ public class MainActivity extends Activity {
     private TextView folderLabel;
     private File projectDir;
     private volatile boolean serverStarted = false;
-    private Button uiModeButton;
-    private LightUi lightUi;
-
-    String uiMode() {
-        return getSharedPreferences("app", MODE_PRIVATE).getString("uiMode", "leve");
-    }
-
-    void setUiMode(String mode) {
-        getSharedPreferences("app", MODE_PRIVATE).edit().putString("uiMode", mode).apply();
-        updateUiModeButton();
-    }
-
-    void updateUiModeButton() {
-        if (uiModeButton != null) {
-            uiModeButton.setText("Interface: " + ("leve".equals(uiMode())
-                    ? "Leve (rápida)" : "Original (web)"));
-        }
-    }
-
-    void pickUiMode() {
-        String[] options = {"Interface leve (rápida, recomendada)", "Interface original (web)"};
-        int checked = "leve".equals(uiMode()) ? 0 : 1;
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Escolher interface")
-                .setSingleChoiceItems(options, checked, (d, which) -> {
-                    setUiMode(which == 0 ? "leve" : "original");
-                    d.dismiss();
-                })
-                .show();
-    }
 
     String projectDirPath() { return projectDir.getAbsolutePath(); }
 
@@ -92,6 +62,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
 
         SharedPreferences prefs = getSharedPreferences("app", MODE_PRIVATE);
         String saved = prefs.getString("projectDir", null);
@@ -130,11 +101,6 @@ public class MainActivity extends Activity {
         pick.setOnClickListener(v -> pickFolder());
         setupLayout.addView(pick);
 
-        uiModeButton = new Button(this);
-        uiModeButton.setOnClickListener(v -> pickUiMode());
-        setupLayout.addView(uiModeButton);
-        updateUiModeButton();
-
         startButton = new Button(this);
         startButton.setText(binFile().exists() ? "Abrir OpenCode" : "Baixar runtime e abrir");
         startButton.setOnClickListener(v -> start());
@@ -158,10 +124,6 @@ public class MainActivity extends Activity {
 
         setContentView(setupLayout);
         checkUpdates();
-        if (!prefs.contains("uiMode")) {
-            // primeira abertura: pergunta qual interface usar
-            pickUiMode();
-        }
     }
 
     String httpGet(String url) throws Exception {
@@ -342,15 +304,8 @@ public class MainActivity extends Activity {
                 if (!binFile().exists()) downloadRuntime();
                 startServer();
                 waitForServer();
-                if ("leve".equals(uiMode())) {
-                    runOnUiThread(() -> {
-                        lightUi = new LightUi(this);
-                        setContentView(lightUi.build());
-                    });
-                } else {
-                    String url = pairingUrl();
-                    runOnUiThread(() -> openWebView(url));
-                }
+                String url = pairingUrl();
+                runOnUiThread(() -> openWebView(url));
             } catch (Exception e) {
                 log("Erro: " + e.getMessage());
                 runOnUiThread(() -> startButton.setEnabled(true));
@@ -432,6 +387,8 @@ public class MainActivity extends Activity {
         env.put("SHELL", "/system/bin/sh");
         env.put("OPENCODE_DISABLE_MODELS_FETCH", "0");
         env.put("BUN_CONFIG_MAX_HTTP_REQUESTS", "8");
+        env.put("UV_THREADPOOL_SIZE", "2");
+        env.put("MALLOC_ARENA_MAX", "2");
         // config leve: sem LSP/formatador/watcher pesando no celular
         env.put("OPENCODE_CONFIG_CONTENT",
             "{\"lsp\":false,\"formatter\":false,\"snapshot\":false}");
@@ -523,6 +480,10 @@ public class MainActivity extends Activity {
         s.setRenderPriority(WebSettings.RenderPriority.HIGH);
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
+        s.setTextZoom(100);
+        s.setMediaPlaybackRequiresUserGesture(true);
+        if (Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(false);
+        webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true);
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.setWebViewClient(new WebViewClient() {
@@ -533,7 +494,9 @@ public class MainActivity extends Activity {
                     + "st.textContent='*{animation-duration:0.01ms !important;"
                     + "transition-duration:0.01ms !important;"
                     + "backdrop-filter:none !important;-webkit-backdrop-filter:none !important;"
-                    + "box-shadow:none !important}';"
+                    + "box-shadow:none !important;scroll-behavior:auto !important}"
+                    + "img,video{max-width:100%}"
+                    + "[class*=message],[class*=session]{content-visibility:auto}';"
                     + "document.head.appendChild(st);})();", null);
             }
             @Override
@@ -543,19 +506,13 @@ public class MainActivity extends Activity {
             }
         });
         webView.setWebChromeClient(new WebChromeClient());
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(webView);
         webView.loadUrl(url);
     }
 
     @Override
     public void onBackPressed() {
-        if (lightUi != null && lightUi.onBack()) return;
-        if (lightUi != null) {
-            lightUi = null;
-            startButton.setEnabled(true);
-            setContentView(setupLayout);
-            return;
-        }
         if (webView != null && webView.canGoBack()) webView.goBack();
         else super.onBackPressed();
     }
