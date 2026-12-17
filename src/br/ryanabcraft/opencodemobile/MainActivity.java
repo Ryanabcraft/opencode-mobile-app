@@ -53,6 +53,38 @@ public class MainActivity extends Activity {
     private TextView folderLabel;
     private File projectDir;
     private volatile boolean serverStarted = false;
+    private Button uiModeButton;
+    private LightUi lightUi;
+
+    String uiMode() {
+        return getSharedPreferences("app", MODE_PRIVATE).getString("uiMode", "leve");
+    }
+
+    void setUiMode(String mode) {
+        getSharedPreferences("app", MODE_PRIVATE).edit().putString("uiMode", mode).apply();
+        updateUiModeButton();
+    }
+
+    void updateUiModeButton() {
+        if (uiModeButton != null) {
+            uiModeButton.setText("Interface: " + ("leve".equals(uiMode())
+                    ? "Leve (rápida)" : "Original (web)"));
+        }
+    }
+
+    void pickUiMode() {
+        String[] options = {"Interface leve (rápida, recomendada)", "Interface original (web)"};
+        int checked = "leve".equals(uiMode()) ? 0 : 1;
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Escolher interface")
+                .setSingleChoiceItems(options, checked, (d, which) -> {
+                    setUiMode(which == 0 ? "leve" : "original");
+                    d.dismiss();
+                })
+                .show();
+    }
+
+    String projectDirPath() { return projectDir.getAbsolutePath(); }
 
     File runtimeDir() { return new File(getFilesDir(), "runtime"); }
     File binFile() { return new File(runtimeDir(), "opencode.bin"); }
@@ -98,6 +130,11 @@ public class MainActivity extends Activity {
         pick.setOnClickListener(v -> pickFolder());
         setupLayout.addView(pick);
 
+        uiModeButton = new Button(this);
+        uiModeButton.setOnClickListener(v -> pickUiMode());
+        setupLayout.addView(uiModeButton);
+        updateUiModeButton();
+
         startButton = new Button(this);
         startButton.setText(binFile().exists() ? "Abrir OpenCode" : "Baixar runtime e abrir");
         startButton.setOnClickListener(v -> start());
@@ -121,6 +158,10 @@ public class MainActivity extends Activity {
 
         setContentView(setupLayout);
         checkUpdates();
+        if (!prefs.contains("uiMode")) {
+            // primeira abertura: pergunta qual interface usar
+            pickUiMode();
+        }
     }
 
     String httpGet(String url) throws Exception {
@@ -301,8 +342,15 @@ public class MainActivity extends Activity {
                 if (!binFile().exists()) downloadRuntime();
                 startServer();
                 waitForServer();
-                String url = pairingUrl();
-                runOnUiThread(() -> openWebView(url));
+                if ("leve".equals(uiMode())) {
+                    runOnUiThread(() -> {
+                        lightUi = new LightUi(this);
+                        setContentView(lightUi.build());
+                    });
+                } else {
+                    String url = pairingUrl();
+                    runOnUiThread(() -> openWebView(url));
+                }
             } catch (Exception e) {
                 log("Erro: " + e.getMessage());
                 runOnUiThread(() -> startButton.setEnabled(true));
@@ -501,6 +549,13 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (lightUi != null && lightUi.onBack()) return;
+        if (lightUi != null) {
+            lightUi = null;
+            startButton.setEnabled(true);
+            setContentView(setupLayout);
+            return;
+        }
         if (webView != null && webView.canGoBack()) webView.goBack();
         else super.onBackPressed();
     }
