@@ -244,6 +244,7 @@ public class MainActivity extends Activity {
         env.put("OPENCODE_DISABLE_FILEWATCHER", "1");
         env.put("OPENCODE_DISABLE_FFF", "1");
         env.put("OPENCODE_DISABLE_AUTOUPDATE", "1");
+        env.put("OPENCODE_SERVER_PASSWORD", serverPassword());
         env.put("SHELL", "/system/bin/sh");
         env.put("PATH", "/system/bin:/system/xbin");
         Process process = pb.start();
@@ -280,13 +281,32 @@ public class MainActivity extends Activity {
         throw new Exception("servidor não respondeu em 2 minutos");
     }
 
+    String serverPassword() {
+        SharedPreferences prefs = getSharedPreferences("app", MODE_PRIVATE);
+        String pw = prefs.getString("serverPassword", null);
+        if (pw == null) {
+            byte[] b = new byte[24];
+            new java.security.SecureRandom().nextBytes(b);
+            pw = android.util.Base64.encodeToString(b,
+                    android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP);
+            prefs.edit().putString("serverPassword", pw).apply();
+        }
+        return pw;
+    }
+
     void openWebView() {
         webView = new WebView(this);
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
-        webView.setWebViewClient(new WebViewClient());
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onReceivedHttpAuthRequest(WebView view,
+                    android.webkit.HttpAuthHandler handler, String host, String realm) {
+                handler.proceed("opencode", serverPassword());
+            }
+        });
         webView.setWebChromeClient(new WebChromeClient());
         setContentView(webView);
         webView.loadUrl("http://127.0.0.1:" + PORT + "/");
