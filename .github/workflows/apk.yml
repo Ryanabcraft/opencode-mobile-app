@@ -1,0 +1,27 @@
+name: APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build APK
+        run: bash build.sh
+      - name: Publicar release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="app-v0.1.0-${GITHUB_SHA::7}"
+          gh release create "$tag" opencode-mobile.apk \
+            --title "OpenCode Mobile $tag" \
+            --notes "APK do OpenCode rodando nativo no celular. Na primeira abertura ele baixa o runtime." \
+            || gh release upload "$tag" opencode-mobile.apk --clobber
