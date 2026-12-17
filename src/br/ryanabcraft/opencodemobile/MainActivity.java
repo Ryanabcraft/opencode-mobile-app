@@ -385,13 +385,15 @@ public class MainActivity extends Activity {
         env.put("OPENCODE_DISABLE_AUTOUPDATE", "1");
         env.put("OPENCODE_SERVER_PASSWORD", serverPassword());
         env.put("SHELL", "/system/bin/sh");
-        env.put("OPENCODE_DISABLE_MODELS_FETCH", "0");
+        env.put("OPENCODE_DISABLE_MODELS_FETCH", "1");
+        env.put("BUN_OPTIONS", "--smol");
+        env.put("OPENCODE_DISABLE_CLAUDE_CODE", "1");
         env.put("BUN_CONFIG_MAX_HTTP_REQUESTS", "8");
         env.put("UV_THREADPOOL_SIZE", "2");
         env.put("MALLOC_ARENA_MAX", "2");
         // config leve: sem LSP/formatador/watcher pesando no celular
         env.put("OPENCODE_CONFIG_CONTENT",
-            "{\"lsp\":false,\"formatter\":false,\"snapshot\":false}");
+            "{\"lsp\":false,\"formatter\":false,\"snapshot\":false,\"plugin\":[],\"mcp\":{}}");
         env.put("PATH", "/system/bin:/system/xbin");
         Process process = pb.start();
         serverStarted = true;
@@ -486,17 +488,20 @@ public class MainActivity extends Activity {
         webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true);
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        webView.setInitialScale(85);
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
                 view.evaluateJavascript(
                     "(function(){var st=document.createElement('style');"
-                    + "st.textContent='*{animation-duration:0.01ms !important;"
-                    + "transition-duration:0.01ms !important;"
+                    + "st.textContent='*{animation:none !important;transition:none !important;"
                     + "backdrop-filter:none !important;-webkit-backdrop-filter:none !important;"
-                    + "box-shadow:none !important;scroll-behavior:auto !important}"
-                    + "img,video{max-width:100%}"
-                    + "[class*=message],[class*=session]{content-visibility:auto}';"
+                    + "filter:none !important;box-shadow:none !important;text-shadow:none !important;"
+                    + "scroll-behavior:auto !important;will-change:auto !important}"
+                    + "*::before,*::after{animation:none !important;transition:none !important}"
+                    + "img,video,canvas{max-width:100%}"
+                    + "[class*=message],[class*=session],[class*=part]{content-visibility:auto;"
+                    + "contain-intrinsic-size:auto 80px}';"
                     + "document.head.appendChild(st);})();", null);
             }
             @Override
