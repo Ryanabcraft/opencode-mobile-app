@@ -31,8 +31,14 @@ import java.net.URL;
 import java.util.zip.GZIPInputStream;
 
 public class MainActivity extends Activity {
-    static final String RUNTIME_VERSION = "v2.6.1";
-    static final String RELEASE = "https://github.com/Ryanabcraft/opencode-for-celular/releases/download/runtime-" + RUNTIME_VERSION + "/";
+    // Sem versão fixa: o app descobre o runtime mais novo no GitHub.
+    String latestRuntimeVersion() throws Exception {
+        String json = httpGet("https://api.github.com/repos/Ryanabcraft/opencode-for-celular/releases?per_page=10");
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("\"tag_name\"\\s*:\\s*\"runtime-(v[0-9.]+)\"").matcher(json);
+        if (m.find()) return m.group(1);
+        throw new Exception("nenhum runtime publicado");
+    }
     static final int PORT = 4096;
     static final int PICK_FOLDER = 42;
 
@@ -76,7 +82,7 @@ public class MainActivity extends Activity {
         setupLayout.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("OpenCode " + RUNTIME_VERSION + " rodando nativo no celular");
+        sub.setText("OpenCode rodando nativo no celular");
         sub.setTextColor(Color.parseColor("#9a9a9a"));
         sub.setGravity(Gravity.CENTER);
         setupLayout.addView(sub);
@@ -157,7 +163,7 @@ public class MainActivity extends Activity {
                 java.util.regex.Matcher m = java.util.regex.Pattern
                         .compile("\"tag_name\"\\s*:\\s*\"runtime-(v[0-9.]+)\"").matcher(json);
                 String installed = getSharedPreferences("app", MODE_PRIVATE)
-                        .getString("runtimeVersion", RUNTIME_VERSION);
+                        .getString("runtimeVersion", "");
                 if (m.find() && !m.group(1).equals(installed) && binFile().exists()) {
                     newRuntimeVersion = m.group(1);
                     runOnUiThread(() -> {
@@ -200,15 +206,36 @@ public class MainActivity extends Activity {
     }
 
     void installApk(File apk) {
-        try {
-            android.os.StrictMode.setVmPolicy(new android.os.StrictMode.VmPolicy.Builder().build());
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(Uri.fromFile(apk), "application/vnd.android.package-archive");
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(i);
-        } catch (Exception e) {
-            log("Instalação falhou: " + e.getMessage());
-        }
+        new Thread(() -> {
+            try {
+                android.content.pm.PackageInstaller installer =
+                        getPackageManager().getPackageInstaller();
+                android.content.pm.PackageInstaller.SessionParams params =
+                        new android.content.pm.PackageInstaller.SessionParams(
+                                android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                params.setAppPackageName(getPackageName());
+                int sessionId = installer.createSession(params);
+                android.content.pm.PackageInstaller.Session session =
+                        installer.openSession(sessionId);
+                try (java.io.OutputStream out = session.openWrite("update.apk", 0, apk.length());
+                     java.io.FileInputStream in = new java.io.FileInputStream(apk)) {
+                    byte[] buf = new byte[1 << 16];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    session.fsync(out);
+                }
+                Intent intent = new Intent(this, InstallReceiver.class);
+                android.app.PendingIntent pending = android.app.PendingIntent.getBroadcast(
+                        this, sessionId, intent,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                                | android.app.PendingIntent.FLAG_MUTABLE);
+                session.commit(pending.getIntentSender());
+                session.close();
+                log("Instalador aberto, confirma aí.");
+            } catch (Exception e) {
+                log("Instalação falhou: " + e.getMessage());
+            }
+        }).start();
     }
 
     int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
@@ -285,14 +312,17 @@ public class MainActivity extends Activity {
 
     void downloadRuntime() throws Exception {
         runtimeDir().mkdirs();
-        download(RELEASE + "opencode-shim-aarch64.so", new File(runtimeDir(), "opencode-shim.so"), false);
-        download(RELEASE + "libopentui-aarch64.so", new File(runtimeDir(), "libopentui.so"), false);
-        download(RELEASE + "opencode-aarch64.bin.gz", binFile(), true);
-        //noinspection ResultOfMethodCallIgnored
+        String version = latestRuntimeVersion();
+        String base = "https://github.com/Ryanabcraft/opencode-for-celular/releases/download/runtime-"
+                + version + "/";
+        log("Baixando OpenCode " + version + "...");
+        download(base + "opencode-shim-aarch64.so", new File(runtimeDir(), "opencode-shim.so"), false);
+        download(base + "libopentui-aarch64.so", new File(runtimeDir(), "libopentui.so"), false);
+        download(base + "opencode-aarch64.bin.gz", binFile(), true);
         binFile().setExecutable(true, false);
         getSharedPreferences("app", MODE_PRIVATE).edit()
-                .putString("runtimeVersion", RUNTIME_VERSION).apply();
-        log("Runtime pronto.");
+                .putString("runtimeVersion", version).apply();
+        log("Runtime " + version + " pronto.");
     }
 
     void download(String url, File dest, boolean gunzip) throws Exception {
