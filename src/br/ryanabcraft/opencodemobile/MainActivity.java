@@ -171,7 +171,8 @@ public class MainActivity extends Activity {
                 if (!binFile().exists()) downloadRuntime();
                 startServer();
                 waitForServer();
-                runOnUiThread(this::openWebView);
+                String url = pairingUrl();
+                runOnUiThread(() -> openWebView(url));
             } catch (Exception e) {
                 log("Erro: " + e.getMessage());
                 runOnUiThread(() -> startButton.setEnabled(true));
@@ -281,6 +282,36 @@ public class MainActivity extends Activity {
         throw new Exception("servidor não respondeu em 2 minutos");
     }
 
+    String pairingUrl() {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(
+                    "http://127.0.0.1:" + PORT + "/api/pair").openConnection();
+            c.setRequestMethod("POST");
+            String basic = android.util.Base64.encodeToString(
+                    ("opencode:" + serverPassword()).getBytes("UTF-8"),
+                    android.util.Base64.NO_WRAP);
+            c.setRequestProperty("Authorization", "Basic " + basic);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setDoOutput(true);
+            c.getOutputStream().write("{}".getBytes("UTF-8"));
+            int code = c.getResponseCode();
+            InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(in))) {
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+            }
+            log("Pair HTTP " + code);
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("\"code\"\\s*:\\s*\"([^\"]+)\"").matcher(sb.toString());
+            if (m.find()) return "http://127.0.0.1:" + PORT + "/auth/connect/" + m.group(1);
+            log("Resposta pair: " + sb);
+        } catch (Exception e) {
+            log("Pair falhou: " + e.getMessage());
+        }
+        return "http://127.0.0.1:" + PORT + "/";
+    }
+
     String serverPassword() {
         SharedPreferences prefs = getSharedPreferences("app", MODE_PRIVATE);
         String pw = prefs.getString("serverPassword", null);
@@ -294,7 +325,7 @@ public class MainActivity extends Activity {
         return pw;
     }
 
-    void openWebView() {
+    void openWebView(String url) {
         webView = new WebView(this);
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -309,7 +340,7 @@ public class MainActivity extends Activity {
         });
         webView.setWebChromeClient(new WebChromeClient());
         setContentView(webView);
-        webView.loadUrl("http://127.0.0.1:" + PORT + "/");
+        webView.loadUrl(url);
     }
 
     @Override

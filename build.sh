@@ -14,7 +14,8 @@ rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/dex"
 
 # targetSdk 28 de propósito: do 29 em diante o Android proíbe executar
 # binários da pasta de dados do app (W^X), e o runtime precisa disso.
-"$BT/aapt2" link -o "$OUT/app-unsigned.apk" \
+"$BT/aapt2" compile --dir res -o "$OUT/res.zip"
+"$BT/aapt2" link -o "$OUT/app-unsigned.apk" "$OUT/res.zip" \
   -I "$JAR" \
   --manifest AndroidManifest.xml \
   --min-sdk-version 26 --target-sdk-version 28 \
