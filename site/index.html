@@ -20,7 +20,7 @@ header{position:sticky;top:0;background:rgba(10,10,10,.92);backdrop-filter:blur(
 .brand span{color:var(--muted);font-weight:500}
 .nav nav{display:flex;gap:18px;font-size:14px}
 .nav nav a{color:var(--muted)}
-.hero{padding:64px 0 40px;text-align:center}
+.hero{padding-top:64px;padding-bottom:40px;text-align:center}
 .pixel{display:flex;justify-content:center;gap:3px;margin-bottom:26px;flex-wrap:nowrap}
 .pixel .col{display:flex;flex-direction:column;gap:3px}
 .pixel i{width:9px;height:9px;background:transparent;border-radius:1px}
@@ -80,6 +80,39 @@ footer{border-top:1px solid var(--line);padding:36px 0 48px;color:var(--muted);f
 footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .updated{font-size:12px;color:#666;text-align:center;padding-bottom:8px}
 pre,code{max-width:100%;overflow-x:auto}.card{min-width:0;overflow:hidden}
+
+/* Mobile: nada cortado em 360-390px */
+@media(max-width:560px){
+  .wrap{padding:0 16px}
+  .nav{padding:10px 0;gap:6px 12px}
+  .brand{font-size:15px}
+  .nav nav{gap:12px;font-size:13px;flex-wrap:wrap}
+  .hero{padding-top:36px;padding-bottom:28px}
+  h1{font-size:clamp(27px,8.4vw,34px)}
+  .lead{font-size:15.5px}
+  .badges{gap:6px}
+  .badge{font-size:12px;padding:4px 10px}
+  .hero-grid{margin-top:32px;gap:28px}
+  .hero-grid h2{font-size:24px}
+  .row{flex-direction:column;align-items:stretch}
+  .row .btn{width:100%;text-align:center}
+  .btn{padding:13px 16px}
+  .phone{width:min(280px,100%);max-width:100%}
+  .screen{min-height:420px}
+  section{padding:36px 0}
+  h2{font-size:25px}
+  .sub{font-size:15px;margin-bottom:20px}
+  .card,.step{padding:20px 16px;border-radius:16px}
+  .cmd{white-space:pre-wrap;word-break:break-all;overflow-wrap:anywhere;font-size:12px;line-height:1.6}
+  .release{flex-direction:column;align-items:flex-start;gap:4px;padding:14px 16px}
+  .faq details{padding:14px 16px}
+  footer .wrap{flex-direction:column;gap:8px}
+  .meta,.card p,.step p,.faq p{overflow-wrap:break-word}
+}
+@media(max-width:380px){
+  .pixel i{width:4px;height:4px}
+  .nav nav{gap:10px;font-size:12.5px}
+}
 </style>
 </head>
 <body>
