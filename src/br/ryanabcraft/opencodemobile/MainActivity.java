@@ -352,6 +352,11 @@ public class MainActivity extends Activity {
         env.put("OPENCODE_DISABLE_AUTOUPDATE", "1");
         env.put("OPENCODE_SERVER_PASSWORD", serverPassword());
         env.put("SHELL", "/system/bin/sh");
+        env.put("OPENCODE_DISABLE_MODELS_FETCH", "0");
+        env.put("BUN_CONFIG_MAX_HTTP_REQUESTS", "8");
+        // config leve: sem LSP/formatador/watcher pesando no celular
+        env.put("OPENCODE_CONFIG_CONTENT",
+            "{\"lsp\":false,\"formatter\":false,\"snapshot\":false}");
         env.put("PATH", "/system/bin:/system/xbin");
         Process process = pb.start();
         serverStarted = true;
@@ -436,7 +441,23 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setRenderPriority(WebSettings.RenderPriority.HIGH);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                view.evaluateJavascript(
+                    "(function(){var st=document.createElement('style');"
+                    + "st.textContent='*{animation-duration:0.01ms !important;"
+                    + "transition-duration:0.01ms !important;"
+                    + "backdrop-filter:none !important;-webkit-backdrop-filter:none !important;"
+                    + "box-shadow:none !important}';"
+                    + "document.head.appendChild(st);})();", null);
+            }
             @Override
             public void onReceivedHttpAuthRequest(WebView view,
                     android.webkit.HttpAuthHandler handler, String host, String realm) {
