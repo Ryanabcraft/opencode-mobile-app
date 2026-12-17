@@ -19,8 +19,16 @@ rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/dex"
   -I "$JAR" \
   --manifest AndroidManifest.xml \
   --min-sdk-version 26 --target-sdk-version 28 \
-  --version-code 1 --version-name 0.1.0
+  --version-code "$(cat VERSION | tr -d .)" --version-name "$(cat VERSION)"
 
+SHA="${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo dev)}"
+cat > src/br/ryanabcraft/opencodemobile/BuildInfo.java <<EOF
+package br.ryanabcraft.opencodemobile;
+public class BuildInfo {
+    public static final String VERSION = "$(cat VERSION)";
+    public static final String SHA = "$SHA";
+}
+EOF
 "$JAVA_HOME/bin/javac" -encoding UTF-8 -source 17 -target 17 -cp "$JAR" \
   -d "$OUT/classes" $(find src -name '*.java')
 

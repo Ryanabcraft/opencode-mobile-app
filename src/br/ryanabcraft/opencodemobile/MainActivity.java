@@ -41,6 +41,9 @@ public class MainActivity extends Activity {
     private WebView webView;
     private LinearLayout setupLayout;
     private Button startButton;
+    private Button updateButton;
+    private String updateApkUrl;
+    private String newRuntimeVersion;
     private TextView folderLabel;
     private File projectDir;
     private volatile boolean serverStarted = false;
@@ -94,6 +97,11 @@ public class MainActivity extends Activity {
         startButton.setOnClickListener(v -> start());
         setupLayout.addView(startButton);
 
+        updateButton = new Button(this);
+        updateButton.setVisibility(View.GONE);
+        updateButton.setOnClickListener(v -> applyUpdate());
+        setupLayout.addView(updateButton);
+
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setVisibility(View.GONE);
         setupLayout.addView(progress);
@@ -106,6 +114,101 @@ public class MainActivity extends Activity {
         setupLayout.addView(scroll);
 
         setContentView(setupLayout);
+        checkUpdates();
+    }
+
+    String httpGet(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setRequestProperty("Accept", "application/vnd.github+json");
+        c.setRequestProperty("User-Agent", "opencode-mobile-app");
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()))) {
+            String line;
+            while ((line = r.readLine()) != null) sb.append(line);
+        }
+        return sb.toString();
+    }
+
+    void checkUpdates() {
+        new Thread(() -> {
+            try {
+                String json = httpGet("https://api.github.com/repos/Ryanabcraft/opencode-mobile-app/releases/latest");
+                java.util.regex.Matcher tag = java.util.regex.Pattern
+                        .compile("\"tag_name\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
+                java.util.regex.Matcher apk = java.util.regex.Pattern
+                        .compile("\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.apk)\"").matcher(json);
+                if (tag.find() && apk.find()) {
+                    String t = tag.group(1);
+                    String mine = BuildInfo.SHA.length() >= 7 ? BuildInfo.SHA.substring(0, 7) : BuildInfo.SHA;
+                    if (!t.endsWith(mine)) {
+                        updateApkUrl = apk.group(1);
+                        runOnUiThread(() -> {
+                            updateButton.setText("Atualizar app (" + t + ")");
+                            updateButton.setVisibility(View.VISIBLE);
+                        });
+                        log("Nova versão do app: " + t);
+                    }
+                }
+            } catch (Exception e) {
+                log("Checagem de update do app falhou: " + e.getMessage());
+            }
+            try {
+                String json = httpGet("https://api.github.com/repos/Ryanabcraft/opencode-for-celular/releases?per_page=10");
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("\"tag_name\"\\s*:\\s*\"runtime-(v[0-9.]+)\"").matcher(json);
+                String installed = getSharedPreferences("app", MODE_PRIVATE)
+                        .getString("runtimeVersion", RUNTIME_VERSION);
+                if (m.find() && !m.group(1).equals(installed) && binFile().exists()) {
+                    newRuntimeVersion = m.group(1);
+                    runOnUiThread(() -> {
+                        updateButton.setText("Atualizar OpenCode para " + newRuntimeVersion);
+                        updateButton.setVisibility(View.VISIBLE);
+                    });
+                    log("Novo runtime: " + newRuntimeVersion);
+                }
+            } catch (Exception e) {
+                log("Checagem de update do runtime falhou: " + e.getMessage());
+            }
+        }).start();
+    }
+
+    void applyUpdate() {
+        updateButton.setEnabled(false);
+        new Thread(() -> {
+            try {
+                if (updateApkUrl != null) {
+                    File apk = new File(getExternalCacheDir(), "update.apk");
+                    download(updateApkUrl, apk, false);
+                    runOnUiThread(() -> installApk(apk));
+                } else if (newRuntimeVersion != null) {
+                    String base = "https://github.com/Ryanabcraft/opencode-for-celular/releases/download/runtime-"
+                            + newRuntimeVersion + "/";
+                    download(base + "opencode-shim-aarch64.so", new File(runtimeDir(), "opencode-shim.so"), false);
+                    download(base + "libopentui-aarch64.so", new File(runtimeDir(), "libopentui.so"), false);
+                    download(base + "opencode-aarch64.bin.gz", binFile(), true);
+                    binFile().setExecutable(true, false);
+                    getSharedPreferences("app", MODE_PRIVATE).edit()
+                            .putString("runtimeVersion", newRuntimeVersion).apply();
+                    log("Runtime atualizado para " + newRuntimeVersion + ". Fecha e abre o app.");
+                    runOnUiThread(() -> updateButton.setVisibility(View.GONE));
+                }
+            } catch (Exception e) {
+                log("Update falhou: " + e.getMessage());
+                runOnUiThread(() -> updateButton.setEnabled(true));
+            }
+        }).start();
+    }
+
+    void installApk(File apk) {
+        try {
+            android.os.StrictMode.setVmPolicy(new android.os.StrictMode.VmPolicy.Builder().build());
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(Uri.fromFile(apk), "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            log("Instalação falhou: " + e.getMessage());
+        }
     }
 
     int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
@@ -187,6 +290,8 @@ public class MainActivity extends Activity {
         download(RELEASE + "opencode-aarch64.bin.gz", binFile(), true);
         //noinspection ResultOfMethodCallIgnored
         binFile().setExecutable(true, false);
+        getSharedPreferences("app", MODE_PRIVATE).edit()
+                .putString("runtimeVersion", RUNTIME_VERSION).apply();
         log("Runtime pronto.");
     }
 

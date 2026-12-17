@@ -20,7 +20,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="app-v0.1.0-${GITHUB_SHA::7}"
+          tag="app-v$(cat VERSION)-${GITHUB_SHA::7}"
           gh release create "$tag" opencode-mobile.apk \
             --title "OpenCode Mobile $tag" \
             --notes "APK do OpenCode rodando nativo no celular. Na primeira abertura ele baixa o runtime." \
