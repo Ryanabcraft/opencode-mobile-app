@@ -388,6 +388,8 @@ public class MainActivity extends Activity {
         env.put("OPENCODE_DISABLE_MODELS_FETCH", "1");
         env.put("BUN_OPTIONS", "--smol");
         env.put("OPENCODE_DISABLE_CLAUDE_CODE", "1");
+        env.put("DO_NOT_TRACK", "1");
+        env.put("OPENCODE_DISABLE_TELEMETRY", "1");
         env.put("BUN_CONFIG_MAX_HTTP_REQUESTS", "8");
         env.put("UV_THREADPOOL_SIZE", "2");
         env.put("MALLOC_ARENA_MAX", "2");
@@ -488,8 +490,34 @@ public class MainActivity extends Activity {
         webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true);
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        webView.setInitialScale(85);
+        webView.setInitialScale(75);
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                // Limita a interface a ~15 FPS: streaming de tokens nao precisa de 90.
+                view.evaluateJavascript(
+                    "(function(){if(window.__ocThrottle)return;window.__ocThrottle=1;"
+                    + "var raf=window.requestAnimationFrame.bind(window),last=0,queue=[];"
+                    + "window.requestAnimationFrame=function(cb){queue.push(cb);"
+                    + "if(queue.length>1)return 0;"
+                    + "var run=function(t){if(t-last<66){raf(run);return}last=t;"
+                    + "var q=queue;queue=[];q.forEach(function(c){try{c(t)}catch(e){}})};"
+                    + "raf(run);return 0};"
+                    + "if(navigator.serviceWorker){navigator.serviceWorker.register="
+                    + "function(){return Promise.reject(new Error('off'))}}"
+                    + "})();", null);
+            }
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(
+                    WebView view, android.webkit.WebResourceRequest request) {
+                String u = request.getUrl().toString();
+                if (u.endsWith("/sw.js") || u.endsWith("/registerSW.js")
+                        || u.contains(".woff2") || u.contains(".woff")) {
+                    return new android.webkit.WebResourceResponse(
+                            "text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
+                }
+                return null;
+            }
             @Override
             public void onPageFinished(WebView view, String url) {
                 view.evaluateJavascript(
