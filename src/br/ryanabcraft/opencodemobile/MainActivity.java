@@ -124,9 +124,6 @@ public class MainActivity extends Activity {
 
         setContentView(setupLayout);
         checkUpdates();
-        // Warm-up: cria a WebView escondida já, Chromium inicializa
-        // enquanto o servidor sobe, em vez de travar na abertura.
-        try { webView = new WebView(this); } catch (Exception ignored) {}
     }
 
     String httpGet(String url) throws Exception {
@@ -483,43 +480,9 @@ public class MainActivity extends Activity {
         return pw;
     }
 
-    android.webkit.WebResourceResponse cachedAsset(String url, String path) throws Exception {
-        File dir = new File(getFilesDir(), "uicache");
-        dir.mkdirs();
-        String name = path.replaceAll("[^A-Za-z0-9._-]", "_");
-        File f = new File(dir, name);
-        if (!f.exists() || f.length() == 0) {
-            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(5000);
-            c.setReadTimeout(15000);
-            if (c.getResponseCode() != 200) return null;
-            File tmp = new File(dir, name + ".part");
-            try (InputStream in = c.getInputStream();
-                 FileOutputStream out = new FileOutputStream(tmp)) {
-                byte[] buf = new byte[1 << 16];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            }
-            if (!tmp.renameTo(f)) return null;
-        }
-        String mime = "application/octet-stream";
-        if (path.endsWith(".js") || path.endsWith(".mjs")) mime = "text/javascript";
-        else if (path.endsWith(".css")) mime = "text/css";
-        else if (path.endsWith(".json")) mime = "application/json";
-        else if (path.endsWith(".svg")) mime = "image/svg+xml";
-        else if (path.endsWith(".png")) mime = "image/png";
-        else if (path.endsWith(".jpg") || path.endsWith(".jpeg")) mime = "image/jpeg";
-        else if (path.endsWith(".webp")) mime = "image/webp";
-        else if (path.endsWith(".ico")) mime = "image/x-icon";
-        else if (path.endsWith(".html")) mime = "text/html";
-        java.util.Map<String, String> headers = new java.util.HashMap<>();
-        headers.put("Cache-Control", "public, max-age=31536000, immutable");
-        return new android.webkit.WebResourceResponse(mime, "utf-8", 200, "OK",
-                headers, new java.io.FileInputStream(f));
-    }
-
     void openWebView(String url) {
-        if (webView == null) webView = new WebView(this);
+        webView = new WebView(this);
+        webView.clearCache(true);
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -567,16 +530,6 @@ public class MainActivity extends Activity {
                     return new android.webkit.WebResourceResponse(
                             "text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
                 }
-                // Cache em disco dos assets da UI: nas próximas aberturas
-                // o servidor nem acorda pra servir JS/CSS.
-                String path = request.getUrl().getPath();
-                if (path != null && (path.startsWith("/_assets/") || path.startsWith("/icons/"))) {
-                    try {
-                        return cachedAsset(u, path);
-                    } catch (Exception ignored) {
-                        return null;
-                    }
-                }
                 return null;
             }
             @Override
@@ -588,7 +541,7 @@ public class MainActivity extends Activity {
                     + "filter:none !important;box-shadow:none !important;text-shadow:none !important;"
                     + "scroll-behavior:auto !important;will-change:auto !important;"
                     + "text-rendering:optimizeSpeed !important}"
-                    + "html{font-size:15px}canvas{display:none !important}"
+                    + "html{font-size:15px}"
                     + "*::before,*::after{animation:none !important;transition:none !important}"
                     + "img,video,canvas{max-width:100%}"
                     + "[class*=message],[class*=session],[class*=part]{content-visibility:auto;"
