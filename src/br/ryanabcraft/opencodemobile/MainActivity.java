@@ -320,6 +320,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 if (!binFile().exists()) downloadRuntime();
+                else refreshShim();
                 startServer();
                 waitForServer();
                 String url = pairingUrl();
@@ -329,6 +330,20 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> startButton.setEnabled(true));
             }
         }).start();
+    }
+
+    // Shim/libopentui são pequenos: baixa a versão mais nova a cada
+    // abertura pra correções chegarem sem baixar o runtime inteiro.
+    void refreshShim() {
+        try {
+            String version = latestRuntimeVersion();
+            String base = "https://github.com/Ryanabcraft/opencode-for-celular/releases/download/runtime-"
+                    + version + "/";
+            download(base + "opencode-shim-aarch64.so", new File(runtimeDir(), "opencode-shim.so"), false);
+            download(base + "libopentui-aarch64.so", new File(runtimeDir(), "libopentui.so"), false);
+        } catch (Exception e) {
+            log("Sem rede pra atualizar shim, usando o atual.");
+        }
     }
 
     void downloadRuntime() throws Exception {
