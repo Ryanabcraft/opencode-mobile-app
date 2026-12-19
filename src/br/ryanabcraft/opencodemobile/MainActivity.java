@@ -106,6 +106,11 @@ public class MainActivity extends Activity {
         startButton.setOnClickListener(v -> start());
         setupLayout.addView(startButton);
 
+        Button stopButton = new Button(this);
+        stopButton.setText("Parar servidor (forçar parada)");
+        stopButton.setOnClickListener(v -> stopServer());
+        setupLayout.addView(stopButton);
+
         updateButton = new Button(this);
         updateButton.setVisibility(View.GONE);
         updateButton.setOnClickListener(v -> applyUpdate());
@@ -295,6 +300,19 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    void stopServer() {
+        try {
+            if (ServerService.process != null) {
+                ServerService.process.destroy();
+                ServerService.process = null;
+            }
+        } catch (Exception ignored) {}
+        serverStarted = false;
+        stopService(new Intent(this, ServerService.class));
+        startButton.setEnabled(true);
+        log("Servidor parado. Toca em Abrir OpenCode pra subir de novo.");
     }
 
     void start() {
